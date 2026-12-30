@@ -1,77 +1,89 @@
 // ==UserScript==
-// @name         BilibiliDynamicAssist - 哔哩哔哩动态页点击动态文字不跳转详情页
+// @name         B站动态 - 拖选文字防跳转
 // @namespace    https://github.com/chaofunchengfeng/BilibiliDynamicAssist
 // @homepage     https://github.com/chaofunchengfeng/BilibiliDynamicAssist
 // @homepageURL  https://github.com/chaofunchengfeng/BilibiliDynamicAssist
 // @website      https://github.com/chaofunchengfeng/BilibiliDynamicAssist
 // @source       https://github.com/chaofunchengfeng/BilibiliDynamicAssist
-// @version      1.0
-// @description  b站动态页点击动态文字不跳转详情页
+// @version      1.2
+// @description  拖选文字后阻止本次点击打开动态详情
 // @author       chaofunchengfeng
 // @match        https://t.bilibili.com/*
 // @icon         https://www.bilibili.com/favicon.ico
-// @run-at       document-idle
+// @run-at       document-start
 // @license      MIT
 // @grant        none
 // ==/UserScript==
 
-(function () {
-    "use strict";
+(() => {
+    'use strict';
 
-    //
-    function addObserver() {
-        const targetNode = document.getElementsByTagName("main")[0];
-        new MutationObserver(() => {
-            delayExecute()
-        }).observe(targetNode, {childList: true, subtree: true});
+    let start = null;
+    let block = false;
+
+    function reset() {
+        start = null;
+        block = false;
     }
 
-    //
-    let timeoutId;
+    // 记录鼠标按下时的位置
+    window.addEventListener('pointerdown', e => {
+        reset();
 
-    function delayExecute() {
-        // console.log(timeoutId);
-        if (timeoutId) {
-            clearTimeout(timeoutId);
+        // 仅处理动态首页的鼠标左键
+        if (location.pathname !== '/' ||
+            e.pointerType !== 'mouse' ||
+            e.button !== 0) return;
+
+        // 不影响评论输入框等可编辑区域
+        if (e.target.closest(
+            'input, textarea, [contenteditable], [role="textbox"]'
+        )) return;
+
+        start = {
+            x: e.clientX,
+            y: e.clientY
+        };
+    }, true);
+
+    // 判断松开鼠标时是否选中了文字
+    function onRelease(e) {
+        if (!start || e.button !== 0) return;
+
+        const moved =
+            e.clientX !== start.x ||
+            e.clientY !== start.y;
+
+        // 鼠标发生移动，并且存在选中的文字
+        if (moved && window.getSelection()?.toString().length) {
+            block = true;
         }
-        timeoutId = setTimeout(setStopPropagationClickEvent, 100);
-    }
 
-    //
-    function setStopPropagationClickEvent() {
-        let elements = document.getElementsByClassName('bili-rich-text');
-        // console.log(elements);
-        for (let element of elements) {
-            element.onclick = textClickEvent;
+        // 保留浏览器原生选区，阻止页面处理这次松键
+        if (block) {
+            e.stopImmediatePropagation();
+        }
+
+        if (e.type === 'mouseup') {
+            start = null;
         }
     }
 
-    //
-    function textClickEvent(e) {
-        e.stopPropagation();
-    }
+    window.addEventListener('pointerup', onRelease, true);
+    window.addEventListener('mouseup', onRelease, true);
 
-    //
-    let pollCount = 0;
-    let intervalID = setInterval(() => {
-        try {
-            pollCount++;
-            if (pollCount > 50) {
-                clearInterval(intervalID);
-                return;
-            }
+    // 拦截拖选结束后产生的点击事件
+    window.addEventListener('click', e => {
+        if (!block || e.button !== 0 || e.detail === 0) return;
 
-            //
-            let elements = document.getElementsByTagName("main");
-            if (elements && elements.length) {
-                clearInterval(intervalID);
-                addObserver();
-            }
+        reset();
 
-        } catch (e) {
-            console.error(e);
-            clearInterval(intervalID);
-        }
-    }, 100);
+        e.preventDefault();
+        e.stopImmediatePropagation();
+    }, true);
+
+    // 防止鼠标操作被意外中断后残留状态
+    window.addEventListener('pointercancel', reset, true);
+    window.addEventListener('blur', reset, true);
 
 })();
